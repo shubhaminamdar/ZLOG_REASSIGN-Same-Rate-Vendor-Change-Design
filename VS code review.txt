@@ -1,0 +1,17 @@
+Findings (Severity-Ordered)
+
+Critical: Vendor-change detection logic is not safe, but TS says “no change required.”
+data_changed clears gt_field_flag and overwrites gt_final_o on every edit event, so if user changes vendor and then edits another field, vendor-change popup/reason flow can be skipped.
+Evidence: ZLOG_CHNGE_TRUCK_VEND_CLS.txt:3548, ZLOG_CHNGE_TRUCK_VEND_CLS.txt:3562, ZLOG_CHNGE_TRUCK_VEND.txt:2160, and TS claim TS_Same_Rate_Vendor_Change.md:199.
+
+Critical: Global state reset gaps can cause cross-save contamination (runtime bugs).
+gw_global_flag, gw_rate_app, gw_knumh, gw_add03 are used across save/rate logic but not clearly reset per save cycle; FR-03/FR-08 behavior can leak from prior transaction (e.g., special procedure accidentally set).
+Evidence: ZLOG_CHNGE_TRUCK_VEND_TOP.txt:278, ZLOG_CHNGE_TRUCK_VEND_CLS.txt:755, ZLOG_CHNGE_TRUCK_VEND.txt:2203, ZLOG_CHNGE_TRUCK_VEND.txt:2241.
+
+High: TS modularization design is internally inconsistent and not pattern-aligned.
+TS says PERFORM ... flow but module snippets are declared as METHOD ...; this is not a coherent implementation plan and can lead to non-compilable or fragmented design.
+Evidence: TS_Same_Rate_Vendor_Change.md:207, TS_Same_Rate_Vendor_Change.md:230.
+
+High: FS assumption conflicts with code behavior for rate-validation when config is inactive.
+FS says inactive mode skips rate validation, but code path shows validate_rate invoked even when gw_exec_var-active = abap_false.
+Evidence: FS_Same_Rate_Vendor_Change.md:333, ZLOG_CHNGE_TRUCK_VEND.txt:1295.

@@ -1,0 +1,262 @@
+================================================================================
+  DOCUMENT: Rate Check Functionality for Reason Codes R13 and R16
+  Program  : ZLOG_CHNGE_TRUCK_VEND
+  Prepared : 16-Mar-2026
+================================================================================
+
+1. OVERVIEW
+-----------
+This document describes how the rate check functionality works in program
+ZLOG_CHNGE_TRUCK_VEND when the vendor reassignment reason code (lw_vendres)
+begins with 'R13' (Transport Failure – Same Rate) or 'R16' (Business Exigency
+– Same Rate).
+
+Both R13 and R16 carry the qualifier "SAME RATE", which means the freight rate
+of the new vendor is expected to match the existing condition record already
+attached to the shipment. The program logic handles these two codes as a special
+case throughout the reassignment and rate-validation flow.
+
+
+2. KEY VARIABLE
+---------------
+Variable   : lw_vendres  TYPE char80
+Declaration: ZLOG_CHNGE_TRUCK_VEND.txt, Line 467
+
+  lw_vendres = gw_header-zzres_des   (Line 2192)
+  EXPORT lw_vendres TO MEMORY ID 'ZZRES_DES'.  (Line 2193)
+
+The first three characters of lw_vendres (lw_vendres(3)) carry the reason code
+key (e.g., 'R13', 'R16', 'R15', etc.).
+
+Constant definitions in ZLOG_CHNGE_TRUCK_VEND_CLS.txt (Lines 571–572):
+  gc_r13  VALUE 'TRANSPORT FAILURE (SAME RATE)'
+  gc_r16  VALUE 'BUSINESS EXIGENCY (SAME RATE)'
+
+
+3. STEP-BY-STEP FLOW FOR R13 / R16
+------------------------------------
+
+STEP 1 – Preserve Original Vendor in gw_final (Line 2199–2201, main program)
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+Location : ZLOG_CHNGE_TRUCK_VEND.txt, Lines 2197–2214
+Context  : Inside LOOP AT gt_final, after the vendor-change reason is exported
+           to memory, when gw_exec_var-active = abap_true.
+
+  "BOC by Ketan Bhor on 02.17.2021 for CD:8052615
+  IF lw_vendres(3) = 'R13' OR lw_vendres(3) = 'R16'.
+    gw_final-tdlnr = lw_final-tdlnr.           "<-- original vendor retained
+  ENDIF.
+
+Meaning:
+  For R13 and R16, the vendor ID in the working structure (gw_final-tdlnr) is
+  reset to the original vendor from lt_final_o (lw_final-tdlnr). This signals
+  to the rate-check function module that the same carrier's rate should be
+  looked up, not the new carrier.
+
+  Compare with R15 / R18 (Lines 2202–2205), which instead set gw_global_flag =
+  abap_true — a flag used for premium/PTPK rate logic. R13 / R16 do NOT set
+  this flag.
+
+
+STEP 2 – Trigger Rate Validation (Lines 2207–2211)
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+Location : ZLOG_CHNGE_TRUCK_VEND.txt, Lines 2207–2212
+
+  IF lw_rate_chk_done IS INITIAL.
+    IF gw_final-tdlnr IS NOT INITIAL OR gw_final-truck_no IS NOT INITIAL.
+      go_assign->validate_rate( ).
+      lw_rate_chk_done = abap_true.
+    ENDIF.
+  ENDIF.
+  "EOC by Ketan Bhor on 02.17.2021 for CD:8052615
+
+Meaning:
+  validate_rate() is called exactly once per save cycle (flag lw_rate_chk_done
+  prevents repeated calls in the same loop iteration). Because Step 1 retained
+  the original vendor in gw_final-tdlnr, the rate check is performed against
+  the original carrier's freight rates.
+
+
+STEP 3 – Inside METHOD validate_rate (ZLOG_CHNGE_TRUCK_VEND_CLS.txt)
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+File     : ABAP_Sources/Includes/ZLOG_CHNGE_TRUCK_VEND_CLS.txt
+Method   : validate_rate  (Lines 440 – 1105)
+
+  3a. Rate Applicability Flag (Line 755)
+  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    gw_rate_app = abap_true.
+
+    This flag is set when the shipment type, route, destination zone (India),
+    and material group (mfrgr) all match the ZLOG_EXEC_VAR configuration table
+    entry for variable ZSCE_QWIK_RATE_VALIDATE.
+
+  3b. Freight Calculation (Lines 1016–1032)
+  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    CALL FUNCTION 'Z_SCE_SHIP_FREIGHT_CAL_QWIK'
+      EXPORTING
+        i_tknum         = gw_final-tknum
+        i_contract_type = lw_contract_type
+        i_tdlnr         = gw_final-tdlnr       "<-- original vendor (R13/R16)
+        i_truck_no      = gw_final-truck_no
+        i_quan          = lw_lfimg
+        i_confirm       = abap_true
+        i_global_flag   = gw_global_flag        "<-- abap_false for R13/R16
+        i_sub_format    = lw_sub_format1
+        i_old_tdlnr     = gw_gbl_old_tdlnr
+      IMPORTING
+        e_freight_amt   = lw_freight_amt
+        et_return       = lt_ret
+        e_catype        = lw_catype
+        e_add03         = lw_add03
+        e_knumh         = gw_knumh.             "<-- condition record returned
+
+    Key points for R13 / R16:
+      - i_tdlnr     = original vendor (because Step 1 reset gw_final-tdlnr).
+      - i_global_flag = abap_false (gw_global_flag was never set to true for
+        R13/R16 — it is only set for R15/R18).
+      - The function returns gw_knumh: the freight condition record number
+        (KNUMH) if a matching rate exists.
+
+  3c. Inter-Change Vendor Detection for R13 / R16 (Lines 1060–1076)
+  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    CLEAR: gw_intr_cng_vend, gw_vttk_cond.
+    SELECT SINGLE tknum tpbez tdlnr zzres_des
+      FROM vttk INTO gw_vttk_cond
+      WHERE tknum = s_tknum-low.
+    IF sy-subrc = 0.
+      READ TABLE lt_zlog_exec_var INTO lw_zlog_exec_var1
+        WITH KEY name = gc_zscm_intchng_ord.
+      IF lw_zlog_exec_var1-remarks = gw_vend_res.
+        IF gw_vttk_cond-tpbez IS NOT INITIAL AND
+           ( gw_vttk_cond-zzres_des = gc_r13 OR
+             gw_vttk_cond-zzres_des = gc_r16 ).
+          gw_intr_cng_vend = 'X'.
+        ENDIF.
+      ENDIF.
+    ENDIF.
+
+    Meaning:
+      When the existing shipment (vttk) already carries a condition record
+      (tpbez IS NOT INITIAL) AND the reason stored on vttk is R13 or R16,
+      the flag gw_intr_cng_vend is set to 'X' (Interchange Vendor active).
+      This prevents the rate-not-found error from being raised even if
+      lw_freight_amt is initial (see Step 3d below).
+
+  3d. Rate Error Suppression for R13 / R16 (Lines 1078–1095)
+  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    IF lw_freight_amt IS INITIAL AND gw_intr_cng_vend = ''.
+      ...
+      MESSAGE 'Rate is not maintained,contact PNC team'(077) TYPE 'E'.
+    ELSE.
+      gw_add03 = lw_add03.
+    ENDIF.
+
+    Meaning:
+      The error "Rate is not maintained" is only raised when BOTH conditions are
+      true: no freight amount was found AND gw_intr_cng_vend is blank.
+      For R13 / R16 with a valid existing condition record, gw_intr_cng_vend =
+      'X', so the error is suppressed. The program proceeds normally.
+
+
+STEP 4 – Condition Record Applied to Shipment Header (Lines 2234–2239)
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+Location : ZLOG_CHNGE_TRUCK_VEND.txt, Lines 2232–2240
+
+  * (Note: The original IF lw_vendres(3)='R13' OR ... check was commented out;
+  *  the block now applies to all cases when gw_exec_var-active = abap_true.)
+  IF gw_knumh IS NOT INITIAL.
+    gw_header-description  = gw_knumh.
+    gw_headerx-description = 'C'.
+  ENDIF.
+
+Meaning:
+  The condition record number returned by Z_SCE_SHIP_FREIGHT_CAL_QWIK is
+  written into the shipment header's description field. This links the existing
+  freight rate (same rate) to the changed-vendor shipment.
+
+
+STEP 5 – Special Procedure NOT Set for R13 / R16 (Lines 2241–2249)
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+Location : ZLOG_CHNGE_TRUCK_VEND.txt, Lines 2241–2249
+
+  IF gw_global_flag = abap_true AND gw_rate_app = abap_true.
+    IF gw_add03 = 'PTPK'.
+      gw_header-special_procedure_id  = 'PTPK'.
+      gw_headerx-special_procedure_id = 'C'.
+    ELSE.
+      gw_header-special_procedure_id  = 'PREM'.
+      gw_headerx-special_procedure_id = 'C'.
+    ENDIF.
+  ENDIF.
+
+Meaning:
+  gw_global_flag is only abap_true for R15 / R18. Because R13 and R16 leave
+  gw_global_flag as abap_false, the PTPK / PREM special procedure assignment
+  is skipped entirely for R13 and R16.
+
+
+STEP 6 – Interchange Vendor Flag Applied to BAPI_SHIPMENT_CHANGE (Line 2252–2256)
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+Location : ZLOG_CHNGE_TRUCK_VEND.txt, Lines 2252–2256
+
+  IF gw_intr_cng_vend = 'X'.
+    gw_header-service_agent_id = gw_final-tdlnr.    "<-- original/new vendor
+    gw_header-description      = gw_vttk_cond-tpbez."<-- old condition record
+    gw_header-zzres_des        = gw_vttk_cond-zzres_des. "<-- old reason code
+  ENDIF.
+
+Meaning:
+  When gw_intr_cng_vend = 'X' (set by R13 or R16 logic in Step 3c), the
+  shipment header is updated with the new vendor but retains the OLD condition
+  record (tpbez) and old reason code (zzres_des). This ensures the "Same Rate"
+  semantic: the rate record is not replaced, only the carrying vendor changes.
+
+
+STEP 7 – Shipment Flag Log Update for R13 (Line 2883)
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+Location : ZLOG_CHNGE_TRUCK_VEND.txt, Lines 2883–2888
+
+  IF lw_vendres(3) = 'R01' OR lw_vendres(3) = 'R13' OR
+     lw_vendres(3) = 'R14' OR lw_vendres(3) = 'R15'.
+    CALL FUNCTION 'Z_LOG_SHIPFLLOG_UPDATE'
+      EXPORTING
+        i_shnumber = gw_final-tknum
+        i_status   = 'TFN'.
+  ENDIF.
+
+Meaning:
+  R13 (Transport Failure – Same Rate) triggers the ship-flag log update with
+  status 'TFN' (Transport Failure Notification), along with R01, R14, and R15.
+  R16 is NOT included in this particular status update.
+
+
+4. SUMMARY OF BEHAVIOR DIFFERENCES
+------------------------------------
+
+  Condition / Behavior                      R13        R16        R15 / R18
+  ---------------------------------------- --------- ---------- -----------
+  gw_final-tdlnr reset to original vendor   YES        YES        NO
+  gw_global_flag set to abap_true           NO         NO         YES
+  validate_rate() called                    YES        YES        YES
+  i_global_flag passed to rate FM            abap_false abap_false abap_true
+  gw_intr_cng_vend = 'X' (when cond exists) YES        YES        NO
+  Rate error suppressed                      YES        YES        NO
+  Old condition record kept on shipment      YES        YES        NO
+  PTPK / PREM special procedure set         NO         NO         YES
+  TFN status update in ZLOG_SHIPFLLOG        YES        NO         YES (R15)
+
+
+5. REFERENCED INCLUDES / OBJECTS
+----------------------------------
+  - Main Program  : ZLOG_CHNGE_TRUCK_VEND.txt
+  - Class Include : ABAP_Sources/Includes/ZLOG_CHNGE_TRUCK_VEND_CLS.txt
+  - Method        : validate_rate  (Lines 440–1105 of CLS include)
+  - FM Called     : Z_SCE_SHIP_FREIGHT_CAL_QWIK  (freight rate fetch)
+  - FM Called     : Z_LOG_SHIPFLLOG_UPDATE        (status log)
+  - BAPI Called   : BAPI_SHIPMENT_CHANGE          (shipment update)
+  - Config Table  : ZLOG_EXEC_VAR                 (rate-validation parameters)
+  - Change Author : Ketan Bhor (CD:8052615, 02.17.2021) — original R13/R16 block
+
+================================================================================
+END OF DOCUMENT
+================================================================================

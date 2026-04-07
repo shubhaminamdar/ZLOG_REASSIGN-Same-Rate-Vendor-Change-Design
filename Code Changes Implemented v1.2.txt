@@ -1,0 +1,26 @@
+Implemented code changes for FS/TS v1.2
+
+1) File: ABAP_Sources/Programs/ZLOG_CHNGE_TRUCK_VEND.txt
+- FORM fill_fldcat:
+  - Added two-mode TDLNR value help logic.
+  - Mode A (gw_exec_var-active = abap_true): dropdown handle retained.
+  - Mode B (inactive): standard F4 reference set to LFA1/LIFNR.
+- MODULE user_command_9000:
+  - Added mandatory per-save reset before row loop:
+    gw_global_flag, gw_rate_app, gw_knumh, gw_add03.
+  - Removed transient gt_field_flag gating for vendor-reason popup.
+  - Popup now triggers directly on snapshot vendor difference.
+- FORM create_fcat:
+  - TDLNR field catalog default reference changed to LFA1/LIFNR.
+
+2) File: ABAP_Sources/Includes/ZLOG_CHNGE_TRUCK_VEND_CLS.txt
+- METHOD lcl_event_reciever=>data_changed:
+  - Removed per-event clearing of gt_field_flag[] to avoid transient suppression side effects.
+  - Changed vendor snapshot logic:
+    - gt_final_o captured only once (when first TDLNR change occurs), preserving original vendor snapshot.
+  - Added de-dup check before appending TDLNR to gt_field_flag.
+
+3) Behavioral outcomes
+- Mode B vendor search help now available via standard vendor master F4.
+- Vendor change reason popup remains robust after non-TDLNR edits.
+- Save-cycle global state contamination prevented via explicit reset.

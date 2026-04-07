@@ -1,0 +1,49 @@
+Critical Gaps (Severity-Ordered)
+
+High: FR-14 not met (Mode B vendor F4 help missing)
+FS/TS require LFA1/LIFNR F4 when rate-rectification is inactive.
+Code only enables F4/dropdown for TDLNR when gw_exec_var-active = abap_true; no Mode B fallback.
+Evidence:
+FS requirement: [Post review cursor FS.md](C:\Users\Shubham.Inamdar\OneDrive - Reliance Corporate IT Park Limited\Documents\Cursor\Zlog_reassign\Same Rate Vendor change\Post review cursor FS.md):248
+TS required change: [Post review Cursor TS.md](C:\Users\Shubham.Inamdar\OneDrive - Reliance Corporate IT Park Limited\Documents\Cursor\Zlog_reassign\Same Rate Vendor change\Post review Cursor TS.md):103
+Actual code: [ZLOG_CHNGE_TRUCK_VEND.txt](C:\Users\Shubham.Inamdar\OneDrive - Reliance Corporate IT Park Limited\Documents\Cursor\Zlog_reassign\ABAP_Sources\Programs\ZLOG_CHNGE_TRUCK_VEND.txt):181, [ZLOG_CHNGE_TRUCK_VEND.txt](C:\Users\Shubham.Inamdar\OneDrive - Reliance Corporate IT Park Limited\Documents\Cursor\Zlog_reassign\ABAP_Sources\Programs\ZLOG_CHNGE_TRUCK_VEND.txt):3022
+High: FR-15 not met (vendor-change popup can be skipped incorrectly)
+FS/TS require popup trigger to be robust even after non-TDLNR edits.
+Current logic depends on transient gt_field_flag and resets it in each data_changed event; later non-TDLNR edit can suppress popup.
+Snapshot table gt_final_o is refreshed repeatedly, so original vendor can be overwritten.
+Evidence:
+FS requirement: [Post review cursor FS.md](C:\Users\Shubham.Inamdar\OneDrive - Reliance Corporate IT Park Limited\Documents\Cursor\Zlog_reassign\Same Rate Vendor change\Post review cursor FS.md):252
+TS requirement: [Post review Cursor TS.md](C:\Users\Shubham.Inamdar\OneDrive - Reliance Corporate IT Park Limited\Documents\Cursor\Zlog_reassign\Same Rate Vendor change\Post review Cursor TS.md):167
+Save gating on field flag: [ZLOG_CHNGE_TRUCK_VEND.txt](C:\Users\Shubham.Inamdar\OneDrive - Reliance Corporate IT Park Limited\Documents\Cursor\Zlog_reassign\ABAP_Sources\Programs\ZLOG_CHNGE_TRUCK_VEND.txt):2160
+Flag reset + snapshot overwrite: [ZLOG_CHNGE_TRUCK_VEND_CLS.txt](C:\Users\Shubham.Inamdar\OneDrive - Reliance Corporate IT Park Limited\Documents\Cursor\Zlog_reassign\ABAP_Sources\Includes\ZLOG_CHNGE_TRUCK_VEND_CLS.txt):3548, [ZLOG_CHNGE_TRUCK_VEND_CLS.txt](C:\Users\Shubham.Inamdar\OneDrive - Reliance Corporate IT Park Limited\Documents\Cursor\Zlog_reassign\ABAP_Sources\Includes\ZLOG_CHNGE_TRUCK_VEND_CLS.txt):3562
+High: FR-16 not met (global state not reset per save cycle)
+FS/TS require reset of gw_global_flag, gw_rate_app, gw_knumh, gw_add03.
+No reset found at save start; these globals can leak across saves and cause wrong special procedure / KNUMH behavior.
+Evidence:
+FS requirement: [Post review cursor FS.md](C:\Users\Shubham.Inamdar\OneDrive - Reliance Corporate IT Park Limited\Documents\Cursor\Zlog_reassign\Same Rate Vendor change\Post review cursor FS.md):196
+TS assumption: [Post review Cursor TS.md](C:\Users\Shubham.Inamdar\OneDrive - Reliance Corporate IT Park Limited\Documents\Cursor\Zlog_reassign\Same Rate Vendor change\Post review Cursor TS.md):555
+Globals only set/used, not cleared: [ZLOG_CHNGE_TRUCK_VEND.txt](C:\Users\Shubham.Inamdar\OneDrive - Reliance Corporate IT Park Limited\Documents\Cursor\Zlog_reassign\ABAP_Sources\Programs\ZLOG_CHNGE_TRUCK_VEND.txt):2203, [ZLOG_CHNGE_TRUCK_VEND.txt](C:\Users\Shubham.Inamdar\OneDrive - Reliance Corporate IT Park Limited\Documents\Cursor\Zlog_reassign\ABAP_Sources\Programs\ZLOG_CHNGE_TRUCK_VEND.txt):2241
+High: DOI/Acceptance modularization objective not delivered in code
+DOI asks to modularize rate-check logic; acceptance doc expects 9 modules.
+Actual implementation remains inline in user_command_9000 + monolithic validate_rate; those 9 methods/modules do not exist.
+Evidence:
+DOI: [DOI Same rate.txt](C:\Users\Shubham.Inamdar\OneDrive - Reliance Corporate IT Park Limited\Documents\Cursor\Zlog_reassign\Same Rate Vendor change\DOI Same rate.txt):2
+Acceptance guide module list: [Acceptance criteria Vendor change Same Rate.txt](C:\Users\Shubham.Inamdar\OneDrive - Reliance Corporate IT Park Limited\Documents\Cursor\Zlog_reassign\Same Rate Vendor change\Acceptance criteria Vendor change Same Rate.txt):9
+Inline code: [ZLOG_CHNGE_TRUCK_VEND.txt](C:\Users\Shubham.Inamdar\OneDrive - Reliance Corporate IT Park Limited\Documents\Cursor\Zlog_reassign\ABAP_Sources\Programs\ZLOG_CHNGE_TRUCK_VEND.txt):2199
+No modular methods present (searched for named module-methods; none found).
+Medium: Spec/process quality gap (acceptance criteria not testable as acceptance)
+Acceptance criteria... is an implementation narrative with snippets, not measurable pass/fail criteria.
+This weakens sign-off readiness and UAT traceability.
+Medium: TS is partially “gap analysis + proposal”, not an implementable technical plan
+TS itself repeatedly says “required change” for critical behavior, indicating design not closed/executable for delivery.
+What Is Implemented Correctly
+
+Enhanced path is target path (p_rb1): [ZLOG_CHNGE_TRUCK_VEND.txt](C:\Users\Shubham.Inamdar\OneDrive - Reliance Corporate IT Park Limited\Documents\Cursor\Zlog_reassign\ABAP_Sources\Programs\ZLOG_CHNGE_TRUCK_VEND.txt):50
+Mode A carrier dropdown from ZSCMLTCLANEVEN with date/status filters is present: [ZLOG_CHNGE_TRUCK_VEND_CLS.txt](C:\Users\Shubham.Inamdar\OneDrive - Reliance Corporate IT Park Limited\Documents\Cursor\Zlog_reassign\ABAP_Sources\Includes\ZLOG_CHNGE_TRUCK_VEND_CLS.txt):386
+R13/R16 uses old vendor for rate lookup (gw_final-tdlnr = lw_final-tdlnr): [ZLOG_CHNGE_TRUCK_VEND.txt](C:\Users\Shubham.Inamdar\OneDrive - Reliance Corporate IT Park Limited\Documents\Cursor\Zlog_reassign\ABAP_Sources\Programs\ZLOG_CHNGE_TRUCK_VEND.txt):2199
+R16 excluded from TFN update (TFN condition includes R13, not R16): [ZLOG_CHNGE_TRUCK_VEND.txt](C:\Users\Shubham.Inamdar\OneDrive - Reliance Corporate IT Park Limited\Documents\Cursor\Zlog_reassign\ABAP_Sources\Programs\ZLOG_CHNGE_TRUCK_VEND.txt):2883
+Senior Plan Review Verdict
+
+Current FS/TS do not meet DOI + acceptance intent end-to-end.
+Main blockers: missing Mode B F4, unstable vendor-change detection, missing per-save reset, and non-delivered modularization objective.
+If released as-is, likely production issues: missed reason popup, stale-condition/special-procedure contamination across saves, and supportability/maintainability risk.

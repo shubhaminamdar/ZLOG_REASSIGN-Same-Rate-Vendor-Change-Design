@@ -1,0 +1,178 @@
+ZLOG_CHNGE_TRUCK_VEND – Modularized Implementation Guide (WITH CODE SNIPPETS)
+
+Purpose
+
+This document provides a modularized design of the logic implemented in
+program ZLOG_CHNGE_TRUCK_VEND for handling vendor reassignment with
+reason codes R13 and R16.
+
+Main Modularized Flow
+
+ABAP PSEUDO FLOW:
+
+LOOP AT gt_final.
+
+PERFORM get_reason_code. PERFORM handle_same_rate_logic. PERFORM
+perform_rate_validation. PERFORM calculate_freight_rate. PERFORM
+determine_interchange_vendor. PERFORM handle_rate_error. PERFORM
+update_shipment_header. PERFORM apply_special_procedure. PERFORM
+update_ship_flag_log.
+
+ENDLOOP.
+
+MODULE 1 – GET_REASON_CODE
+
+ABAP CODE:
+
+METHOD get_reason_code.
+
+lw_vendres = gw_header-zzres_des. lv_reason = lw_vendres(3).
+
+ENDMETHOD.
+
+MODULE 2 – HANDLE_SAME_RATE_LOGIC
+
+ABAP CODE:
+
+METHOD handle_same_rate_logic.
+
+IF iv_reason = ‘R13’ OR iv_reason = ‘R16’.
+
+     ev_same_rate = abap_true.
+     gw_final-tdlnr = lw_final-tdlnr.
+
+ENDIF.
+
+ENDMETHOD.
+
+MODULE 3 – PERFORM_RATE_VALIDATION
+
+ABAP CODE:
+
+METHOD perform_rate_validation.
+
+IF lw_rate_chk_done IS INITIAL.
+
+    IF gw_final-tdlnr IS NOT INITIAL
+    OR gw_final-truck_no IS NOT INITIAL.
+
+       go_assign->validate_rate( ).
+       lw_rate_chk_done = abap_true.
+
+    ENDIF.
+
+ENDIF.
+
+ENDMETHOD.
+
+MODULE 4 – CALCULATE_FREIGHT_RATE
+
+ABAP CODE:
+
+METHOD calculate_freight_rate.
+
+CALL FUNCTION ‘Z_SCE_SHIP_FREIGHT_CAL_QWIK’ EXPORTING i_tknum =
+gw_final-tknum i_contract_type = lw_contract_type i_tdlnr =
+gw_final-tdlnr i_truck_no = gw_final-truck_no i_quan = lw_lfimg
+i_confirm = abap_true i_global_flag = gw_global_flag IMPORTING
+e_freight_amt = lw_freight_amt et_return = lt_ret e_catype = lw_catype
+e_add03 = lw_add03 e_knumh = gw_knumh.
+
+ENDMETHOD.
+
+MODULE 5 – DETERMINE_INTERCHANGE_VENDOR
+
+ABAP CODE:
+
+METHOD determine_interchange_vendor.
+
+CLEAR: gw_intr_cng_vend.
+
+SELECT SINGLE tknum tpbez tdlnr zzres_des FROM vttk INTO gs_vttk WHERE
+tknum = iv_tknum.
+
+IF sy-subrc = 0. IF gs_vttk-tpbez IS NOT INITIAL AND ( iv_reason = ‘R13’
+OR iv_reason = ‘R16’ ).
+
+        gw_intr_cng_vend = 'X'.
+
+     ENDIF.
+
+ENDIF.
+
+ENDMETHOD.
+
+MODULE 6 – HANDLE_RATE_ERROR
+
+ABAP CODE:
+
+METHOD handle_rate_error.
+
+IF lw_freight_amt IS INITIAL AND gw_intr_cng_vend IS INITIAL.
+
+MESSAGE ‘Rate is not maintained, contact PNC team’.
+
+ENDIF.
+
+ENDMETHOD.
+
+MODULE 7 – UPDATE_SHIPMENT_HEADER
+
+ABAP CODE:
+
+METHOD update_shipment_header.
+
+IF gw_knumh IS NOT INITIAL.
+
+gw_header-description = gw_knumh. gw_headerx-description = ‘C’.
+
+ENDIF.
+
+ENDMETHOD.
+
+MODULE 8 – APPLY_SPECIAL_PROCEDURE
+
+ABAP CODE:
+
+METHOD apply_special_procedure.
+
+IF gw_global_flag = abap_true AND gw_rate_app = abap_true.
+
+IF gw_add03 = ‘PTPK’.
+
+gw_header-special_procedure_id = ‘PTPK’. gw_headerx-special_procedure_id
+= ‘C’.
+
+ELSE.
+
+gw_header-special_procedure_id = ‘PREM’. gw_headerx-special_procedure_id
+= ‘C’.
+
+ENDIF.
+
+ENDIF.
+
+ENDMETHOD.
+
+MODULE 9 – UPDATE_SHIP_FLAG_LOG
+
+ABAP CODE:
+
+METHOD update_ship_flag_log.
+
+IF lv_reason = ‘R13’.
+
+CALL FUNCTION ‘Z_LOG_SHIPFLLOG_UPDATE’ EXPORTING i_shnumber =
+gw_final-tknum i_status = ‘TFN’.
+
+ENDIF.
+
+ENDMETHOD.
+
+BENEFITS OF MODULARIZATION
+
+1.  Code readability improves.
+2.  Logic becomes reusable.
+3.  Debugging becomes easier.
+4.  R13/R16 logic isolated.
+5.  Easier future enhancements.

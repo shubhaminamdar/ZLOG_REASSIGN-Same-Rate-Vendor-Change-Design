@@ -1,0 +1,2 @@
+1- Changes to be done for "Enhanced" radio button.
+2- Modularize the logic for Rate check as given in "Rate_Check_R13_R16_Documentation".
